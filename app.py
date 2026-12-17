@@ -263,4 +263,4 @@ if "match_df" in st.session_state and not st.session_state["match_df"].empty:
         if drops:
             st.warning(f"**Areas to tighten up:** {', '.join(drops)}.")
         if r_stats["Deaths/R"] > 0.78:
-            st.info("**Survivability note:** Your recent Deaths/Round is high (>0.78). Focus on trading teammates and playing off-angles instead
+            st.info("**Survivability note:** Your recent Deaths/Round is high (>0.78). Focus on trading teammates and playing off-angles instead of dry-peeking early.")
