@@ -5,18 +5,111 @@ import pandas as pd
 import requests
 import streamlit as st
 
-st.set_page_config(page_title="Valorant 100-Match Analyzer", layout="wide")
-st.title("Valorant Match Analyzer & Progress Report")
-st.caption("Fetches recent competitive matches, computes deep stats, and tracks improvement over time.")
+st.set_page_config(page_title="your valorant progress", layout="wide")
+
+# Custom dark Valorant-inspired theme + styled Best Map / Best Agent cards
+st.markdown(
+    """
+    <style>
+        .stApp {
+            background: radial-gradient(circle at top left, #1c2436 0%, #0e131f 55%, #090c14 100%);
+            color: #f1f5f9;
+        }
+        .block-container {
+            padding-top: 1.6rem;
+        }
+        [data-testid="stSidebar"] {
+            background-color: #111827;
+            border-right: 1px solid rgba(255, 70, 85, 0.25);
+        }
+        .val-hero-banner {
+            background: linear-gradient(120deg, rgba(255, 70, 85, 0.22), rgba(15, 25, 35, 0.88));
+            border-left: 4px solid #ff4655;
+            border-radius: 10px;
+            padding: 14px 18px;
+            margin-bottom: 14px;
+        }
+        .val-theme-card {
+            border-radius: 12px;
+            padding: 16px 18px;
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+            color: #ffffff;
+            margin-bottom: 10px;
+        }
+        .val-theme-card h4 {
+            margin: 0 0 6px 0;
+            font-size: 0.85rem;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            opacity: 0.9;
+        }
+        .val-theme-card .val-big {
+            font-size: 1.35rem;
+            font-weight: 700;
+            margin-bottom: 4px;
+        }
+        .val-theme-card .val-sub {
+            font-size: 0.88rem;
+            opacity: 0.92;
+        }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+MAP_THEMES = {
+    "Ascent": ("linear-gradient(135deg, rgba(29, 78, 216, 0.65), rgba(15, 23, 42, 0.92))", "#60a5fa"),
+    "Bind": ("linear-gradient(135deg, rgba(194, 65, 12, 0.68), rgba(28, 25, 23, 0.92))", "#fb923c"),
+    "Haven": ("linear-gradient(135deg, rgba(21, 128, 61, 0.65), rgba(20, 30, 24, 0.92))", "#4ade80"),
+    "Split": ("linear-gradient(135deg, rgba(185, 28, 28, 0.65), rgba(24, 24, 27, 0.92))", "#f87171"),
+    "Lotus": ("linear-gradient(135deg, rgba(190, 24, 93, 0.65), rgba(24, 18, 28, 0.92))", "#f472b6"),
+    "Sunset": ("linear-gradient(135deg, rgba(217, 119, 6, 0.68), rgba(30, 19, 38, 0.92))", "#fbbf24"),
+    "Abyss": ("linear-gradient(135deg, rgba(14, 116, 144, 0.68), rgba(9, 18, 30, 0.94))", "#22d3ee"),
+    "Pearl": ("linear-gradient(135deg, rgba(3, 105, 161, 0.65), rgba(12, 24, 38, 0.92))", "#38bdf8"),
+    "Icebox": ("linear-gradient(135deg, rgba(2, 132, 199, 0.65), rgba(15, 23, 42, 0.94))", "#7dd3fc"),
+    "Breeze": ("linear-gradient(135deg, rgba(13, 148, 136, 0.65), rgba(15, 23, 42, 0.92))", "#2dd4bf"),
+    "Fracture": ("linear-gradient(135deg, rgba(126, 34, 206, 0.65), rgba(24, 16, 32, 0.92))", "#c084fc"),
+    "Corrode": ("linear-gradient(135deg, rgba(153, 27, 27, 0.68), rgba(23, 23, 23, 0.92))", "#fca5a5"),
+}
+
+AGENT_THEMES = {
+    "Jett": ("linear-gradient(135deg, rgba(56, 189, 248, 0.55), rgba(15, 23, 42, 0.92))", "#7dd3fc"),
+    "Reyna": ("linear-gradient(135deg, rgba(168, 85, 247, 0.62), rgba(24, 12, 36, 0.92))", "#d8b4fe"),
+    "Raze": ("linear-gradient(135deg, rgba(249, 115, 22, 0.65), rgba(30, 18, 12, 0.92))", "#fdba74"),
+    "Phoenix": ("linear-gradient(135deg, rgba(239, 68, 68, 0.65), rgba(28, 15, 15, 0.92))", "#fca5a5"),
+    "Clove": ("linear-gradient(135deg, rgba(217, 70, 239, 0.58), rgba(26, 16, 36, 0.92))", "#f0abfc"),
+    "Omen": ("linear-gradient(135deg, rgba(79, 70, 229, 0.62), rgba(15, 18, 38, 0.94))", "#a5b4fc"),
+    "Viper": ("linear-gradient(135deg, rgba(34, 197, 94, 0.60), rgba(12, 28, 18, 0.92))", "#86efac"),
+    "Sova": ("linear-gradient(135deg, rgba(37, 99, 235, 0.62), rgba(15, 23, 42, 0.92))", "#93c5fd"),
+    "Chamber": ("linear-gradient(135deg, rgba(202, 138, 4, 0.62), rgba(28, 23, 12, 0.92))", "#fde047"),
+    "Cypher": ("linear-gradient(135deg, rgba(100, 116, 139, 0.60), rgba(15, 23, 42, 0.92))", "#cbd5e1"),
+    "Neon": ("linear-gradient(135deg, rgba(59, 130, 246, 0.65), rgba(10, 22, 46, 0.92))", "#60a5fa"),
+    "Yoru": ("linear-gradient(135deg, rgba(29, 78, 216, 0.65), rgba(15, 23, 42, 0.92))", "#818cf8"),
+}
+
+DEFAULT_CARD_THEME = ("linear-gradient(135deg, rgba(255, 70, 85, 0.45), rgba(17, 24, 39, 0.94))", "#ff4655")
+
+st.markdown(
+    """
+    <div class="val-hero-banner">
+        <h1 style="margin:0; font-size:2rem; color:#ffffff;">your valorant progress</h1>
+        <div style="color:#cbd5e1; margin-top:4px;">
+            Up to 100-match competitive analytics, total RR delta, playstyle & weak spot coaching, and player-vs-player comparison.
+        </div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
 
 default_api_key = st.secrets.get("HENRIK_API_KEY", "") if hasattr(st, "secrets") else ""
 
 with st.sidebar:
-    st.header("Player Lookup")
-    riot_name = st.text_input("Riot Name", value="ese")
-    riot_tag = st.text_input("Tag (without #)", value="9770")
+    st.header("Primary Player")
+    riot_name = st.text_input("Riot Name", value="", placeholder="Enter Riot Name")
+    riot_tag = st.text_input("Tag (without #)", value="", placeholder="Enter Tag")
     region = st.selectbox("Region", ["ap", "eu", "na", "kr", "latam", "br"], index=0)
-    match_count = st.slider("Matches to Analyze", min_value=10, max_value=100, value=30, step=10)
+    match_count = st.slider("Matches to Analyze", min_value=10, max_value=100, value=100, step=10)
     api_key_input = st.text_input(
         "HenrikDev API Key",
         value=default_api_key,
@@ -97,17 +190,53 @@ def parse_match(m: dict, name: str, tag: str):
     }
 
 
+def fetch_rr_map(api_key: str, name: str, tag: str, reg: str) -> dict:
+    """Fetches RR change per match from HenrikDev v2 MMR history when available."""
+    safe_name = urllib.parse.quote(name.strip())
+    safe_tag = urllib.parse.quote(tag.strip().lstrip("#"))
+    safe_reg = reg.strip().lower()
+    headers = {"Authorization": api_key.strip()}
+    url = f"https://api.henrikdev.xyz/valorant/v2/mmr-history/{safe_reg}/pc/{safe_name}/{safe_tag}"
+    rr_by_match = {}
+    try:
+        res = requests.get(url, headers=headers, timeout=15)
+        if res.status_code == 200:
+            payload = res.json().get("data", {})
+            entries = payload.get("history", payload) if isinstance(payload, dict) else payload
+            if isinstance(entries, list):
+                for item in entries:
+                    if not isinstance(item, dict):
+                        continue
+                    mid = item.get("match_id") or item.get("matchId")
+                    delta = item.get("last_change")
+                    if delta is None:
+                        delta = item.get("rr_change")
+                    if delta is None:
+                        delta = item.get("mmr_change_to_last_game")
+                    if mid and delta is not None:
+                        try:
+                            rr_by_match[mid] = int(delta)
+                        except (TypeError, ValueError):
+                            pass
+    except Exception:
+        pass
+    return rr_by_match
+
+
 @st.cache_data(ttl=300, show_spinner=False)
-def fetch_matches_cached(api_key: str, name: str, tag: str, reg: str, total_needed: int) -> pd.DataFrame:
+def fetch_matches_cached(api_key: str, name: str, tag: str, reg: str, total_needed: int):
     safe_name = urllib.parse.quote(name.strip())
     safe_tag = urllib.parse.quote(tag.strip().lstrip("#"))
     safe_reg = reg.strip().lower()
     headers = {"Authorization": api_key.strip()}
 
+    rr_by_match = fetch_rr_map(api_key, name, tag, reg)
+
     batch_size = 10
     rows = []
     seen_ids = set()
     batches = (total_needed + batch_size - 1) // batch_size
+    status_note = ""
 
     for i in range(batches):
         start_idx = i * batch_size
@@ -117,19 +246,27 @@ def fetch_matches_cached(api_key: str, name: str, tag: str, reg: str, total_need
         )
         res = requests.get(url, headers=headers, timeout=25)
 
+        # Retry once if rate-limited (429) so pagination can reach up to 100 matches
         if res.status_code == 429:
-            time.sleep(8)
+            time.sleep(6)
             res = requests.get(url, headers=headers, timeout=25)
+            if res.status_code == 429:
+                status_note = (
+                    f"Stopped at {len(rows)} matches because the API rate limit was reached during batch {i + 1}."
+                )
+                break
 
         if res.status_code != 200:
             if i == 0:
                 res.raise_for_status()
+            status_note = f"Stopped at {len(rows)} matches (HTTP {res.status_code} on batch {i + 1})."
             break
 
         matches = res.json().get("data", [])
         if not matches:
             break
 
+        new_in_batch = 0
         for m in matches:
             mid = m.get("metadata", {}).get("match_id")
             if mid and mid in seen_ids:
@@ -138,12 +275,14 @@ def fetch_matches_cached(api_key: str, name: str, tag: str, reg: str, total_need
             if parsed:
                 if mid:
                     seen_ids.add(mid)
+                parsed["RR Change"] = rr_by_match.get(mid, None)
                 rows.append(parsed)
+                new_in_batch += 1
 
-        if len(matches) < batch_size:
+        if new_in_batch == 0 or len(matches) < batch_size:
             break
         if i < batches - 1:
-            time.sleep(0.4)
+            time.sleep(1.1)
 
     df = pd.DataFrame(rows)
     if not df.empty:
@@ -153,24 +292,132 @@ def fetch_matches_cached(api_key: str, name: str, tag: str, reg: str, total_need
         df["Rolling 10 K/D"] = df["K/D"].rolling(10, min_periods=1).mean().round(2)
         df["Rolling 10 ADR"] = df["ADR"].rolling(10, min_periods=1).mean().round(1)
         df["Rolling 10 HS%"] = df["HS%"].rolling(10, min_periods=1).mean().round(1)
-    return df
+    return df, status_note
+
+
+def get_best_group_info(sub: pd.DataFrame, col: str) -> dict:
+    if sub.empty or col not in sub.columns:
+        return {"name": "N/A", "summary": "No data", "games": 0, "wr": 0.0, "acs": 0.0}
+    grouped = (
+        sub.groupby(col)
+        .agg(
+            Games=("Result", "count"),
+            Win_Rate=("Result", lambda s: float((s == "WIN").mean() * 100)),
+            Avg_ACS=("ACS", "mean"),
+        )
+        .reset_index()
+    )
+    filtered = grouped[grouped["Games"] >= 2]
+    pool = filtered if not filtered.empty else grouped
+    best = pool.sort_values(by=["Win_Rate", "Avg_ACS", "Games"], ascending=False).iloc[0]
+    name_val = str(best[col])
+    wr_val = float(best["Win_Rate"])
+    games_val = int(best["Games"])
+    acs_val = float(best["Avg_ACS"])
+    return {
+        "name": name_val,
+        "games": games_val,
+        "wr": wr_val,
+        "acs": acs_val,
+        "summary": f"{name_val} ({wr_val:.0f}% WR · {games_val}g · {acs_val:.0f} ACS)",
+    }
+
+
+def classify_playstyle_and_weakspot(sub: pd.DataFrame) -> dict:
+    avg_kpr = float(sub["KPR"].mean())
+    avg_dpr = float(sub["DPR"].mean())
+    avg_adr = float(sub["ADR"].mean())
+    avg_hs = float(sub["HS%"].mean())
+    avg_taken = float(sub["Dmg Taken/R"].mean())
+    avg_delta = float(sub["Dmg Delta/R"].mean())
+
+    if avg_kpr >= 0.78 and avg_adr >= 150 and avg_dpr >= 0.75:
+        playstyle = "Aggressive Duelist / Entry Pressure"
+        playstyle_desc = "High round-impact fragging and damage output, paired with frequent early or mid-round engagements."
+    elif avg_dpr <= 0.65 and avg_kpr >= 0.65:
+        playstyle = "Disciplined Anchor / Survival Trader"
+        playstyle_desc = "Low deaths per round with steady frag output—you stay alive to hold space, trade, or play post-plant."
+    elif avg_hs >= 28.0:
+        playstyle = "Precision Aim / Tap-Burst Duels"
+        playstyle_desc = "Above-average headshot conversion showing crisp crosshair placement in clean 1v1 aim duels."
+    else:
+        playstyle = "Balanced / Utility-Support Hybrid"
+        playstyle_desc = "Even damage and death pacing across rounds, relying on team trades and multi-round consistency."
+
+    close_df = sub[sub["Close Game"]]
+    close_wr = float((close_df["Result"] == "WIN").mean() * 100) if not close_df.empty else None
+
+    if avg_dpr > 0.78 and avg_delta < 0:
+        weak_spot = "High Deaths/Round & Negative Damage Trade"
+        weak_fix = "Cut unassisted wide peeks and over-aggression when numbers are even; wait for utility or a teammate's contact."
+    elif avg_taken > 155:
+        weak_spot = "Taking Heavy Damage Per Round"
+        weak_fix = "Favor off-angles, jiggle-peeking for info, and disengaging once tagged instead of committing to low-HP spraydowns."
+    elif avg_hs < 18.0:
+        weak_spot = "Low Headshot Conversion"
+        weak_fix = "Keep crosshair at head height before peeking corners and prioritize controlled 2-3 shot bursts over full spray transfers."
+    elif close_wr is not None and len(close_df) >= 3 and close_wr < 45.0:
+        weak_spot = "Closing Out Tight / Overtime Rounds"
+        weak_fix = "Slow down late-game decision-making in 10-10 or overtime situations—play numbers, clock, and crossfires rather than solo hero plays."
+    else:
+        weak_spot = "Mid-Round Consistency Under Pressure"
+        weak_fix = "Review rounds where you die early without a trade and standardize your default defense/attack positioning."
+
+    top_map = sub["Map"].mode().iloc[0] if not sub["Map"].empty else "N/A"
+    top_map_wr = float((sub[sub["Map"] == top_map]["Result"] == "WIN").mean() * 100) if top_map != "N/A" else 0.0
+    top_agent = sub["Agent"].mode().iloc[0] if not sub["Agent"].empty else "N/A"
+    top_agent_wr = float((sub[sub["Agent"] == top_agent]["Result"] == "WIN").mean() * 100) if top_agent != "N/A" else 0.0
+
+    return {
+        "playstyle": playstyle,
+        "playstyle_desc": playstyle_desc,
+        "weak_spot": weak_spot,
+        "weak_fix": weak_fix,
+        "top_map": f"{top_map} ({top_map_wr:.0f}% WR)",
+        "top_agent": f"{top_agent} ({top_agent_wr:.0f}% WR)",
+        "best_map": get_best_group_info(sub, "Map"),
+        "best_agent": get_best_group_info(sub, "Agent"),
+    }
+
+
+def render_themed_card(label: str, info: dict, theme_dict: dict):
+    bg_css, accent_hex = theme_dict.get(info["name"], DEFAULT_CARD_THEME)
+    st.markdown(
+        f"""
+        <div class="val-theme-card" style="background: {bg_css}; border-left: 4px solid {accent_hex};">
+            <h4>{label}</h4>
+            <div class="val-big">{info["name"]}</div>
+            <div class="val-sub">{info["wr"]:.0f}% Win Rate · {info["games"]} Matches · {info["acs"]:.0f} Avg ACS</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def compute_total_rr(sub: pd.DataFrame):
+    if "RR Change" not in sub.columns:
+        return None, 0
+    valid_rr = sub["RR Change"].dropna()
+    if valid_rr.empty:
+        return None, 0
+    return int(valid_rr.sum()), int(len(valid_rr))
 
 
 if analyze_btn or "active_player" in st.session_state:
     active_name = riot_name.strip() if analyze_btn else st.session_state.get("active_name", "")
     active_tag = riot_tag.strip().lstrip("#") if analyze_btn else st.session_state.get("active_tag", "")
     active_reg = region if analyze_btn else st.session_state.get("active_reg", "ap")
-    active_count = match_count if analyze_btn else st.session_state.get("active_count", 30)
+    active_count = match_count if analyze_btn else st.session_state.get("active_count", 100)
     active_key = api_key_input.strip() if api_key_input.strip() else default_api_key
 
     if not active_key:
         st.error("Please add your HenrikDev API key in Secrets or in the sidebar.")
     elif not active_name or not active_tag:
-        st.error("Please enter both a Riot Name and Tag.")
+        st.error("Please enter both a Riot Name and Tag in the sidebar.")
     else:
         try:
             with st.spinner(f"Loading up to {active_count} competitive matches for {active_name}#{active_tag}..."):
-                df = fetch_matches_cached(active_key, active_name, active_tag, active_reg, active_count)
+                df, status_note = fetch_matches_cached(active_key, active_name, active_tag, active_reg, active_count)
 
             if df.empty:
                 st.warning("No competitive matches found for that Riot ID and region.")
@@ -181,17 +428,52 @@ if analyze_btn or "active_player" in st.session_state:
                 st.session_state["active_reg"] = active_reg
                 st.session_state["active_count"] = active_count
 
+                if status_note:
+                    st.warning(status_note)
+
                 total = len(df)
+                total_rr, rr_count = compute_total_rr(df)
+                rr_display = f"{total_rr:+d} RR" if total_rr is not None else "N/A"
+                rr_sub = f"Across {rr_count} tracked matches" if total_rr is not None else "MMR history unavailable"
+
                 st.subheader(f"Full Analytics for {st.session_state['active_player']} ({total} Matches)")
 
-                tab_prog, tab_trends, tab_maps, tab_log = st.tabs([
+                tab_prog, tab_compare, tab_trends, tab_maps, tab_log = st.tabs([
                     "Progress Report",
+                    "Player Comparison",
                     "Trends & Mechanics",
                     "Maps & Agents",
                     "Full Match Log",
                 ])
 
                 with tab_prog:
+                    profile = classify_playstyle_and_weakspot(df)
+
+                    # Best Map & Best Agent themed cards
+                    bm_col, ba_col = st.columns(2)
+                    with bm_col:
+                        render_themed_card("Best Map Theme", profile["best_map"], MAP_THEMES)
+                    with ba_col:
+                        render_themed_card("Best Agent Theme", profile["best_agent"], AGENT_THEMES)
+
+                    with st.container(border=True):
+                        st.markdown(f"### Playstyle & Weak Spot Profile ({total} Matches)")
+                        p1, p2 = st.columns(2)
+                        with p1:
+                            st.markdown(f"**Detected Playstyle:** {profile['playstyle']}")
+                            st.write(profile["playstyle_desc"])
+                            st.caption(
+                                f"Most Played Map: **{profile['top_map']}** · "
+                                f"Most Played Agent: **{profile['top_agent']}**"
+                            )
+                        with p2:
+                            st.markdown(f"**Primary Weak Spot:** {profile['weak_spot']}")
+                            st.write(profile["weak_fix"])
+                            st.caption(
+                                f"Best Map: **{profile['best_map']['summary']}** · "
+                                f"Best Agent: **{profile['best_agent']['summary']}**"
+                            )
+
                     st.markdown("### Improvement Breakdown: First Half vs. Second Half")
                     mid = max(total // 2, 1)
                     early = df.iloc[:mid]
@@ -211,19 +493,17 @@ if analyze_btn or "active_player" in st.session_state:
                     e_stats = stats_summary(early)
                     r_stats = stats_summary(recent)
 
-                    c1, c2, c3, c4 = st.columns(4)
+                    c1, c2, c3, c4, c5 = st.columns(5)
                     c1.metric("Win Rate", f"{r_stats['Win Rate %']:.1f}%", f"{r_stats['Win Rate %'] - e_stats['Win Rate %']:+.1f}% vs early")
                     c2.metric("Average K/D", f"{r_stats['K/D']:.2f}", f"{r_stats['K/D'] - e_stats['K/D']:+.2f} vs early")
                     c3.metric("Average ACS", f"{r_stats['ACS']:.0f}", f"{r_stats['ACS'] - e_stats['ACS']:+.0f} vs early")
                     c4.metric("Headshot %", f"{r_stats['HS%']:.1f}%", f"{r_stats['HS%'] - e_stats['HS%']:+.1f}% vs early")
+                    c5.metric("Total RR Gained", rr_display, rr_sub)
 
-                    c5, c6, c7, c8 = st.columns(4)
-                    c5.metric("Average ADR", f"{r_stats['ADR']:.1f}", f"{r_stats['ADR'] - e_stats['ADR']:+.1f} vs early")
-                    c6.metric("Damage Δ / Round", f"{r_stats['Dmg Delta/R']:+.1f}", f"{r_stats['Dmg Delta/R'] - e_stats['Dmg Delta/R']:+.1f} vs early")
-                    c7.metric("Deaths / Round", f"{r_stats['Deaths/R']:.2f}", f"{r_stats['Deaths/R'] - e_stats['Deaths/R']:+.2f} vs early", delta_color="inverse")
-                    close_games = df[df["Close Game"]]
-                    close_wr = float((close_games["Result"] == "WIN").mean() * 100) if not close_games.empty else 0.0
-                    c8.metric("Close-Game Win Rate", f"{close_wr:.1f}%", f"{len(close_games)} close games")
+                    c6, c7, c8 = st.columns(3)
+                    c6.metric("Average ADR", f"{r_stats['ADR']:.1f}", f"{r_stats['ADR'] - e_stats['ADR']:+.1f} vs early")
+                    c7.metric("Damage Δ / Round", f"{r_stats['Dmg Delta/R']:+.1f}", f"{r_stats['Dmg Delta/R'] - e_stats['Dmg Delta/R']:+.1f} vs early")
+                    c8.metric("Deaths / Round", f"{r_stats['Deaths/R']:.2f}", f"{r_stats['Deaths/R'] - e_stats['Deaths/R']:+.2f} vs early", delta_color="inverse")
 
                     comp_rows = []
                     for metric_name, lower_better in [
@@ -261,6 +541,74 @@ if analyze_btn or "active_player" in st.session_state:
                         st.info("**Survivability note:** Your recent Deaths/Round is high (>0.78). Focus on trading teammates and playing off-angles instead of dry-peeking early.")
                     if r_stats["Dmg Delta/R"] > 10:
                         st.info("**Impact note:** You are consistently dealing more damage per round than you take—great duel efficiency.")
+
+                with tab_compare:
+                    st.markdown("### Player vs. Player Comparison")
+                    cp1, cp2, cp3 = st.columns([2, 2, 1])
+                    with cp1:
+                        opp_name = st.text_input("Compare With Riot Name", value="", placeholder="e.g. rival_name", key="opp_name")
+                    with cp2:
+                        opp_tag = st.text_input("Compare With Tag (without #)", value="", placeholder="e.g. NA1", key="opp_tag")
+                    with cp3:
+                        opp_reg = st.selectbox("Region", ["ap", "eu", "na", "kr", "latam", "br"], index=0, key="opp_reg")
+
+                    if st.button("Compare Players"):
+                        if not opp_name.strip() or not opp_tag.strip():
+                            st.error("Enter both a Riot Name and Tag for the second player.")
+                        else:
+                            with st.spinner(f"Fetching matches for {opp_name.strip()}#{opp_tag.strip().lstrip('#')}..."):
+                                opp_df, _ = fetch_matches_cached(
+                                    active_key, opp_name, opp_tag, opp_reg, min(active_count, 50)
+                                )
+                            if opp_df.empty:
+                                st.warning("No competitive matches found for the second player.")
+                            else:
+                                opp_label = f"{opp_name.strip()}#{opp_tag.strip().lstrip('#')}"
+                                opp_rr, _ = compute_total_rr(opp_df)
+
+                                cmp_rows = [
+                                    {
+                                        "Stat": "Matches Analyzed",
+                                        st.session_state["active_player"]: len(df),
+                                        opp_label: len(opp_df),
+                                    },
+                                    {
+                                        "Stat": "Win Rate %",
+                                        st.session_state["active_player"]: round(float((df["Result"] == "WIN").mean() * 100), 1),
+                                        opp_label: round(float((opp_df["Result"] == "WIN").mean() * 100), 1),
+                                    },
+                                    {
+                                        "Stat": "Net RR Change",
+                                        st.session_state["active_player"]: f"{total_rr:+d}" if total_rr is not None else "N/A",
+                                        opp_label: f"{opp_rr:+d}" if opp_rr is not None else "N/A",
+                                    },
+                                    {
+                                        "Stat": "Average K/D",
+                                        st.session_state["active_player"]: round(float(df["K/D"].mean()), 2),
+                                        opp_label: round(float(opp_df["K/D"].mean()), 2),
+                                    },
+                                    {
+                                        "Stat": "Average ACS",
+                                        st.session_state["active_player"]: round(float(df["ACS"].mean()), 0),
+                                        opp_label: round(float(opp_df["ACS"].mean()), 0),
+                                    },
+                                    {
+                                        "Stat": "Average ADR",
+                                        st.session_state["active_player"]: round(float(df["ADR"].mean()), 1),
+                                        opp_label: round(float(opp_df["ADR"].mean()), 1),
+                                    },
+                                    {
+                                        "Stat": "Headshot %",
+                                        st.session_state["active_player"]: round(float(df["HS%"].mean()), 1),
+                                        opp_label: round(float(opp_df["HS%"].mean()), 1),
+                                    },
+                                    {
+                                        "Stat": "Deaths / Round",
+                                        st.session_state["active_player"]: round(float(df["DPR"].mean()), 2),
+                                        opp_label: round(float(opp_df["DPR"].mean()), 2),
+                                    },
+                                ]
+                                st.dataframe(pd.DataFrame(cmp_rows), width="stretch", hide_index=True)
 
                 with tab_trends:
                     st.markdown("### Rolling Performance Curves")
