@@ -38,7 +38,7 @@ def fetch_valorant_media_assets():
     return map_imgs, agent_imgs
 
 
-# Pure black background, white text, purple buttons, and faded background artwork cards
+# Base pure-black + purple theme
 st.markdown(
     """
     <style>
@@ -105,57 +105,46 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-default_api_key = st.secrets.get("HENRIK_API_KEY", "") if hasattr(st, "secrets") else ""
+secret_api_key = ""
+try:
+    if "HENRIK_API_KEY" in st.secrets:
+        secret_api_key = str(st.secrets["HENRIK_API_KEY"]).strip()
+except Exception:
+    secret_api_key = ""
+
 map_imgs, agent_imgs = fetch_valorant_media_assets()
 
 with st.sidebar:
-    st.header("Primary Player")
+    st.header("Player Lookup")
     riot_name = st.text_input("Riot Name", value="", placeholder="Enter Riot Name")
     riot_tag = st.text_input("Tag (without #)", value="", placeholder="Enter Tag")
     region = st.selectbox("Region", ["ap", "eu", "na", "kr", "latam", "br"], index=0)
     match_count = st.slider("Matches to Analyze", min_value=10, max_value=100, value=100, step=10)
-    api_key_input = st.text_input(
-        "HenrikDev API Key",
-        value=default_api_key,
-        type="password",
-        help="Loaded automatically from Streamlit Secrets once deployed.",
-    )
+
+    # Only show API key input if no secret key is configured on the host
+    if secret_api_key:
+        active_api_key = secret_api_key
+    else:
+        active_api_key = st.text_input(
+            "HenrikDev API Key (Local Fallback)",
+            value="",
+            type="password",
+            help="Add HENRIK_API_KEY in Streamlit Secrets so this box stays hidden publicly.",
+        ).strip()
+
     analyze_btn = st.button("Analyze & Build Report", type="primary")
 
-    st.divider()
-    show_bg_splash = st.toggle("Faded Map Background", value=True)
-    map_choices = ["Auto (Best Map)"] + sorted([m.title() for m in map_imgs.keys()])
-    selected_bg_map = st.selectbox(
-        "Background Map",
-        options=map_choices,
-        disabled=not show_bg_splash,
-    )
-    bg_fade = st.slider(
-        "Background Fade",
-        min_value=0.70,
-        max_value=0.96,
-        value=0.88,
-        step=0.02,
-        disabled=not show_bg_splash,
-        help="Higher values make the map splash darker and more subtle.",
-    )
-
-bg_map_url = ""
-if show_bg_splash and map_imgs:
-    if selected_bg_map == "Auto (Best Map)":
-        best_key = st.session_state.get("best_map_key", "")
-        bg_map_url = map_imgs.get(best_key, next(iter(map_imgs.values()), ""))
-    else:
-        bg_map_url = map_imgs.get(selected_bg_map.lower(), "")
-
+# Automatically fade the player's Best Map splash across the black background at 0.82
+best_map_key = st.session_state.get("best_map_key", "")
+bg_map_url = map_imgs.get(best_map_key, "")
 if bg_map_url:
     st.markdown(
         f"""
         <style>
             .stApp, [data-testid="stAppViewContainer"] {{
                 background: linear-gradient(
-                    rgba(0, 0, 0, {bg_fade}),
-                    rgba(0, 0, 0, {min(bg_fade + 0.06, 0.99):.2f})
+                    rgba(0, 0, 0, 0.82),
+                    rgba(0, 0, 0, 0.82)
                 ), url('{bg_map_url}') !important;
                 background-size: cover !important;
                 background-position: center !important;
@@ -167,7 +156,7 @@ if bg_map_url:
     )
 
 st.markdown("# your valorant progress")
-st.caption("Up to 100-match competitive analytics, total RR delta, best map/agent showcase, and player comparison.")
+st.caption("Up to 100-match competitive analytics, total RR delta, best map/agent showcase, player comparison, and clip coaching.")
 
 
 def parse_match(m: dict, name: str, tag: str):
@@ -251,6 +240,7 @@ def fetch_rr_map(api_key: str, name: str, tag: str, reg: str) -> dict:
     urls = [
         f"https://api.henrikdev.xyz/valorant/v2/stored-mmr-history/{safe_reg}/pc/{safe_name}/{safe_tag}?size=100",
         f"https://api.henrikdev.xyz/valorant/v2/mmr-history/{safe_reg}/pc/{safe_name}/{safe_tag}",
+        f"https://api.henrikdev.xyz/valorant/v1/mmr-history/{safe_reg}/{safe_name}/{safe_tag}",
     ]
     for url in urls:
         try:
@@ -280,7 +270,7 @@ def fetch_rr_map(api_key: str, name: str, tag: str, reg: str) -> dict:
     return rr_by_match
 
 
-@st.cache_data(ttl=300, show_spinner=False)
+@st.cache_data(ttl=600, show_spinner=False)
 def fetch_matches_cached(api_key: str, name: str, tag: str, reg: str, total_needed: int):
     safe_name = urllib.parse.quote(name.strip())
     safe_tag = urllib.parse.quote(tag.strip().lstrip("#"))
@@ -298,7 +288,10 @@ def fetch_matches_cached(api_key: str, name: str, tag: str, reg: str, total_need
         f"{safe_reg}/{safe_name}/{safe_tag}?mode=competitive&size={total_needed}"
     )
     try:
-        s_res = requests.get(stored_url, headers=headers, timeout=20)
+        s_res = requests.get(stored_url, headers=headers, timeout=22)
+        if s_res.status_code == 429:
+            time.sleep(3)
+            s_res = requests.get(stored_url, headers=headers, timeout=22)
         if s_res.status_code == 200:
             for m in s_res.json().get("data", []):
                 meta = m.get("meta", {})
@@ -361,10 +354,12 @@ def fetch_matches_cached(api_key: str, name: str, tag: str, reg: str, total_need
                     "Leg%": round((ls / total_shots) * 100, 1),
                     "RR Change": rr_by_match.get(mid, None),
                 })
+        elif s_res.status_code == 429:
+            status_note = "HenrikDev temporarily rate-limited requests; wait ~30s and click Analyze again for remaining matches."
     except Exception:
         pass
 
-    if len(rows) < total_needed:
+    if len(rows) < total_needed and not status_note:
         batch_size = 10
         batches = (total_needed + batch_size - 1) // batch_size
         for i in range(batches):
@@ -376,12 +371,15 @@ def fetch_matches_cached(api_key: str, name: str, tag: str, reg: str, total_need
             )
             res = requests.get(url, headers=headers, timeout=25)
             if res.status_code == 429:
-                time.sleep(5)
+                time.sleep(3)
                 res = requests.get(url, headers=headers, timeout=25)
                 if res.status_code == 429:
                     if not rows:
                         res.raise_for_status()
-                    status_note = f"Showing {len(rows)} matches (API rate limit reached)."
+                    status_note = (
+                        f"Loaded {len(rows)} matches before hitting HenrikDev's per-minute rate limit. "
+                        "Wait ~30 seconds and re-run to fetch more."
+                    )
                     break
             if res.status_code != 200:
                 if i == 0 and not rows:
@@ -405,7 +403,7 @@ def fetch_matches_cached(api_key: str, name: str, tag: str, reg: str, total_need
             if len(matches) < batch_size:
                 break
             if i < batches - 1:
-                time.sleep(1.0)
+                time.sleep(1.2)
 
     df = pd.DataFrame(rows)
     if not df.empty:
@@ -531,21 +529,65 @@ def compute_total_rr(sub: pd.DataFrame):
     return int(valid_rr.sum()), int(len(valid_rr))
 
 
+def build_clip_dos_donts(sub: pd.DataFrame, clip_context: str) -> tuple[list[str], list[str]]:
+    dos = []
+    donts = []
+
+    avg_dpr = float(sub["DPR"].mean())
+    avg_hs = float(sub["HS%"].mean())
+    avg_taken = float(sub["Dmg Taken/R"].mean())
+    avg_delta = float(sub["Dmg Delta/R"].mean())
+
+    # Tailored by player's actual stats
+    if avg_dpr > 0.72:
+        dos.append("Pair your peeks with a teammate's timing or utility so someone can trade you immediately.")
+        donts.append("Do NOT dry-peek deep angles alone early in the round where you cannot fall back.")
+    else:
+        dos.append("Keep using disciplined survival spacing and hold high-percentage crossfires.")
+        donts.append("Do NOT give up safe post-plant or anchor positions for ego duels.")
+
+    if avg_hs < 22.0:
+        dos.append("Pre-aim head height at the exact corner edge before strafing out.")
+        donts.append("Do NOT crouch-spray full magazines at mid-to-long range when a 2-3 bullet burst resets faster.")
+    else:
+        dos.append("Maintain calm crosshair discipline and micro-adjust onto head level before firing.")
+        donts.append("Do NOT over-flick past the target or commit to wide swings when already tagged.")
+
+    if avg_taken > 145 or avg_delta < 0:
+        dos.append("Jiggle-peek for info first and step behind cover as soon as you take damage.")
+        donts.append("Do NOT stay exposed in the open trying to finish a kill after losing half your HP.")
+    else:
+        dos.append("Keep winning damage trades by taking favorable angles and disengaging cleanly.")
+        donts.append("Do NOT chase low-HP enemies into un-cleared flanks or utility traps.")
+
+    # Tailored by what the player selects for the clip scenario
+    if clip_context == "Entry / Attack Push":
+        dos.append("Wait for smokes, flashes, or recon to land before crossing chokepoints.")
+        donts.append("Do NOT stop dead in the choke doorway—clear past the entry lane so teammates can follow.")
+    elif clip_context == "Retake / Post-Plant":
+        dos.append("Play off time, audio cues, and teammate utility together instead of rushing one by one.")
+        donts.append("Do NOT peek solo against two defenders watching the spike at the same time.")
+    elif clip_context == "Clutch / 1vX":
+        dos.append("Isolate 1v1 fights using cover/walls and force enemies to walk into you.")
+        donts.append("Do NOT take a fair 1v2 or 1v3 aim fight when you can delay or split attention.")
+
+    return dos, donts
+
+
 if analyze_btn or "active_player" in st.session_state:
     active_name = riot_name.strip() if analyze_btn else st.session_state.get("active_name", "")
     active_tag = riot_tag.strip().lstrip("#") if analyze_btn else st.session_state.get("active_tag", "")
     active_reg = region if analyze_btn else st.session_state.get("active_reg", "ap")
     active_count = match_count if analyze_btn else st.session_state.get("active_count", 100)
-    active_key = api_key_input.strip() if api_key_input.strip() else default_api_key
 
-    if not active_key:
-        st.error("Please add your HenrikDev API key in Secrets or in the sidebar.")
+    if not active_api_key:
+        st.error("No HenrikDev API key configured. Add HENRIK_API_KEY in Streamlit Secrets.")
     elif not active_name or not active_tag:
         st.error("Please enter both a Riot Name and Tag in the sidebar.")
     else:
         try:
             with st.spinner(f"Loading up to {active_count} competitive matches for {active_name}#{active_tag}..."):
-                df, status_note = fetch_matches_cached(active_key, active_name, active_tag, active_reg, active_count)
+                df, status_note = fetch_matches_cached(active_api_key, active_name, active_tag, active_reg, active_count)
 
             if df.empty:
                 st.warning("No competitive matches found for that Riot ID and region.")
@@ -556,12 +598,12 @@ if analyze_btn or "active_player" in st.session_state:
                 st.session_state["active_reg"] = active_reg
                 st.session_state["active_count"] = active_count
 
-                if status_note:
-                    st.warning(status_note)
-
                 total = len(df)
                 profile = classify_playstyle_and_weakspot(df)
                 st.session_state["best_map_key"] = profile["best_map"]["name"].lower()
+
+                if status_note:
+                    st.info(status_note)
 
                 total_rr, rr_count = compute_total_rr(df)
                 rr_display = f"{total_rr:+d} RR" if total_rr is not None else "N/A"
@@ -580,8 +622,9 @@ if analyze_btn or "active_player" in st.session_state:
 
                 st.markdown("---")
 
-                tab_prog, tab_compare, tab_trends, tab_maps, tab_log = st.tabs([
+                tab_prog, tab_clip, tab_compare, tab_trends, tab_maps, tab_log = st.tabs([
                     "Progress Report",
+                    "Gameplay Clip Coach",
                     "Player Comparison",
                     "Trends & Mechanics",
                     "Maps & Agents",
@@ -631,7 +674,7 @@ if analyze_btn or "active_player" in st.session_state:
                     c2.metric("Average K/D", f"{r_stats['K/D']:.2f}", f"{r_stats['K/D'] - e_stats['K/D']:+.2f} vs early")
                     c3.metric("Average ACS", f"{r_stats['ACS']:.0f}", f"{r_stats['ACS'] - e_stats['ACS']:+.0f} vs early")
                     c4.metric("Headshot %", f"{r_stats['HS%']:.1f}%", f"{r_stats['HS%'] - e_stats['HS%']:+.1f}% vs early")
-                    c5.metric("Total RR Gained", rr_display, rr_sub)
+                    c5.metric("Total RR Gained / Lost", rr_display, rr_sub)
 
                     c6, c7, c8 = st.columns(3)
                     c6.metric("Average ADR", f"{r_stats['ADR']:.1f}", f"{r_stats['ADR'] - e_stats['ADR']:+.1f} vs early")
@@ -675,6 +718,32 @@ if analyze_btn or "active_player" in st.session_state:
                     if r_stats["Dmg Delta/R"] > 10:
                         st.info("**Impact note:** You are consistently dealing more damage per round than you take—great duel efficiency.")
 
+                with tab_clip:
+                    st.markdown("### Gameplay Clip Review: What to Do & What Not to Do")
+                    st.caption("Upload a gameplay clip to watch it alongside targeted Do's and Don'ts based on your match stats.")
+
+                    clip_context = st.selectbox(
+                        "Clip Situation",
+                        ["General Duel / Round", "Entry / Attack Push", "Retake / Post-Plant", "Clutch / 1vX"],
+                    )
+                    uploaded_clip = st.file_uploader(
+                        "Upload Gameplay Clip",
+                        type=["mp4", "mov", "webm", "mkv"],
+                    )
+                    if uploaded_clip is not None:
+                        st.video(uploaded_clip)
+
+                    dos, donts = build_clip_dos_donts(df, clip_context)
+                    d1, d2 = st.columns(2)
+                    with d1:
+                        st.markdown("#### What To Do")
+                        for item in dos:
+                            st.success(f"• {item}")
+                    with d2:
+                        st.markdown("#### What NOT To Do")
+                        for item in donts:
+                            st.error(f"• {item}")
+
                 with tab_compare:
                     st.markdown("### Player vs. Player Comparison")
                     cp1, cp2, cp3 = st.columns([2, 2, 1])
@@ -691,7 +760,7 @@ if analyze_btn or "active_player" in st.session_state:
                         else:
                             with st.spinner(f"Fetching matches for {opp_name.strip()}#{opp_tag.strip().lstrip('#')}..."):
                                 opp_df, _ = fetch_matches_cached(
-                                    active_key, opp_name, opp_tag, opp_reg, active_count
+                                    active_api_key, opp_name, opp_tag, opp_reg, active_count
                                 )
                             if opp_df.empty:
                                 st.warning("No competitive matches found for the second player.")
@@ -711,7 +780,7 @@ if analyze_btn or "active_player" in st.session_state:
                                         opp_label: round(float((opp_df["Result"] == "WIN").mean() * 100), 1),
                                     },
                                     {
-                                        "Stat": "Net RR Change",
+                                        "Stat": "Total RR Gained / Lost",
                                         st.session_state["active_player"]: f"{total_rr:+d}" if total_rr is not None else "N/A",
                                         opp_label: f"{opp_rr:+d}" if opp_rr is not None else "N/A",
                                     },
