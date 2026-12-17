@@ -7,102 +7,106 @@ import streamlit as st
 
 st.set_page_config(page_title="your valorant progress", layout="wide")
 
-# Custom dark Valorant-inspired theme + styled Best Map / Best Agent cards
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def fetch_valorant_media_assets():
+    """Fetches map and agent artwork URLs from valorant-api.com."""
+    map_imgs = {}
+    agent_imgs = {}
+    try:
+        m_res = requests.get("https://valorant-api.com/v1/maps", timeout=15)
+        if m_res.status_code == 200:
+            for item in m_res.json().get("data", []):
+                name = str(item.get("displayName", "")).strip()
+                img = item.get("splash") or item.get("listViewIcon") or item.get("displayIcon")
+                if name and img:
+                    map_imgs[name.lower()] = img
+    except Exception:
+        pass
+
+    try:
+        a_res = requests.get("https://valorant-api.com/v1/agents?isPlayableCharacter=true", timeout=15)
+        if a_res.status_code == 200:
+            for item in a_res.json().get("data", []):
+                name = str(item.get("displayName", "")).strip()
+                img = item.get("fullPortrait") or item.get("background") or item.get("displayIcon")
+                if name and img:
+                    agent_imgs[name.lower()] = img
+    except Exception:
+        pass
+
+    return map_imgs, agent_imgs
+
+
+# Pure black background, white text, purple buttons, and faded background artwork cards
 st.markdown(
     """
     <style>
-        .stApp {
-            background: radial-gradient(circle at top left, #1c2436 0%, #0e131f 55%, #090c14 100%);
-            color: #f1f5f9;
-        }
-        .block-container {
-            padding-top: 1.6rem;
+        .stApp, [data-testid="stAppViewContainer"], [data-testid="stHeader"] {
+            background-color: #000000 !important;
+            color: #ffffff !important;
         }
         [data-testid="stSidebar"] {
-            background-color: #111827;
-            border-right: 1px solid rgba(255, 70, 85, 0.25);
+            background-color: #09090b !important;
+            border-right: 1px solid rgba(139, 92, 246, 0.35);
         }
-        .val-hero-banner {
-            background: linear-gradient(120deg, rgba(255, 70, 85, 0.22), rgba(15, 25, 35, 0.88));
-            border-left: 4px solid #ff4655;
-            border-radius: 10px;
-            padding: 14px 18px;
-            margin-bottom: 14px;
-        }
-        .val-theme-card {
-            border-radius: 12px;
-            padding: 16px 18px;
-            border: 1px solid rgba(255, 255, 255, 0.16);
-            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+        h1, h2, h3, h4, h5, h6, p, label, span, div, .stMarkdown {
             color: #ffffff;
-            margin-bottom: 10px;
         }
-        .val-theme-card h4 {
-            margin: 0 0 6px 0;
-            font-size: 0.85rem;
-            letter-spacing: 0.06em;
+        .stButton > button, .stDownloadButton > button {
+            background-color: #7c3aed !important;
+            color: #ffffff !important;
+            border: 1px solid #9333ea !important;
+            border-radius: 8px !important;
+            font-weight: 600 !important;
+        }
+        .stButton > button:hover, .stDownloadButton > button:hover {
+            background-color: #6d28d9 !important;
+            border-color: #a855f7 !important;
+            color: #ffffff !important;
+        }
+        .stButton > button:focus, .stDownloadButton > button:focus {
+            box-shadow: 0 0 0 0.2rem rgba(139, 92, 246, 0.45) !important;
+        }
+        .best-showcase-card {
+            position: relative;
+            border-radius: 14px;
+            padding: 22px 24px;
+            min-height: 175px;
+            border: 1px solid rgba(168, 85, 247, 0.45);
+            background-size: cover;
+            background-position: center;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+        }
+        .best-tag {
+            font-size: 0.78rem;
+            letter-spacing: 0.08em;
             text-transform: uppercase;
-            opacity: 0.9;
-        }
-        .val-theme-card .val-big {
-            font-size: 1.35rem;
+            color: #c4b5fd;
             font-weight: 700;
-            margin-bottom: 4px;
+            margin-bottom: 6px;
         }
-        .val-theme-card .val-sub {
-            font-size: 0.88rem;
-            opacity: 0.92;
+        .best-title {
+            font-size: 1.7rem;
+            font-weight: 800;
+            color: #ffffff;
+            line-height: 1.15;
+            margin-bottom: 8px;
+        }
+        .best-meta {
+            font-size: 0.95rem;
+            color: #f3f4f6;
         }
     </style>
     """,
     unsafe_allow_html=True,
 )
 
-MAP_THEMES = {
-    "Ascent": ("linear-gradient(135deg, rgba(29, 78, 216, 0.65), rgba(15, 23, 42, 0.92))", "#60a5fa"),
-    "Bind": ("linear-gradient(135deg, rgba(194, 65, 12, 0.68), rgba(28, 25, 23, 0.92))", "#fb923c"),
-    "Haven": ("linear-gradient(135deg, rgba(21, 128, 61, 0.65), rgba(20, 30, 24, 0.92))", "#4ade80"),
-    "Split": ("linear-gradient(135deg, rgba(185, 28, 28, 0.65), rgba(24, 24, 27, 0.92))", "#f87171"),
-    "Lotus": ("linear-gradient(135deg, rgba(190, 24, 93, 0.65), rgba(24, 18, 28, 0.92))", "#f472b6"),
-    "Sunset": ("linear-gradient(135deg, rgba(217, 119, 6, 0.68), rgba(30, 19, 38, 0.92))", "#fbbf24"),
-    "Abyss": ("linear-gradient(135deg, rgba(14, 116, 144, 0.68), rgba(9, 18, 30, 0.94))", "#22d3ee"),
-    "Pearl": ("linear-gradient(135deg, rgba(3, 105, 161, 0.65), rgba(12, 24, 38, 0.92))", "#38bdf8"),
-    "Icebox": ("linear-gradient(135deg, rgba(2, 132, 199, 0.65), rgba(15, 23, 42, 0.94))", "#7dd3fc"),
-    "Breeze": ("linear-gradient(135deg, rgba(13, 148, 136, 0.65), rgba(15, 23, 42, 0.92))", "#2dd4bf"),
-    "Fracture": ("linear-gradient(135deg, rgba(126, 34, 206, 0.65), rgba(24, 16, 32, 0.92))", "#c084fc"),
-    "Corrode": ("linear-gradient(135deg, rgba(153, 27, 27, 0.68), rgba(23, 23, 23, 0.92))", "#fca5a5"),
-}
-
-AGENT_THEMES = {
-    "Jett": ("linear-gradient(135deg, rgba(56, 189, 248, 0.55), rgba(15, 23, 42, 0.92))", "#7dd3fc"),
-    "Reyna": ("linear-gradient(135deg, rgba(168, 85, 247, 0.62), rgba(24, 12, 36, 0.92))", "#d8b4fe"),
-    "Raze": ("linear-gradient(135deg, rgba(249, 115, 22, 0.65), rgba(30, 18, 12, 0.92))", "#fdba74"),
-    "Phoenix": ("linear-gradient(135deg, rgba(239, 68, 68, 0.65), rgba(28, 15, 15, 0.92))", "#fca5a5"),
-    "Clove": ("linear-gradient(135deg, rgba(217, 70, 239, 0.58), rgba(26, 16, 36, 0.92))", "#f0abfc"),
-    "Omen": ("linear-gradient(135deg, rgba(79, 70, 229, 0.62), rgba(15, 18, 38, 0.94))", "#a5b4fc"),
-    "Viper": ("linear-gradient(135deg, rgba(34, 197, 94, 0.60), rgba(12, 28, 18, 0.92))", "#86efac"),
-    "Sova": ("linear-gradient(135deg, rgba(37, 99, 235, 0.62), rgba(15, 23, 42, 0.92))", "#93c5fd"),
-    "Chamber": ("linear-gradient(135deg, rgba(202, 138, 4, 0.62), rgba(28, 23, 12, 0.92))", "#fde047"),
-    "Cypher": ("linear-gradient(135deg, rgba(100, 116, 139, 0.60), rgba(15, 23, 42, 0.92))", "#cbd5e1"),
-    "Neon": ("linear-gradient(135deg, rgba(59, 130, 246, 0.65), rgba(10, 22, 46, 0.92))", "#60a5fa"),
-    "Yoru": ("linear-gradient(135deg, rgba(29, 78, 216, 0.65), rgba(15, 23, 42, 0.92))", "#818cf8"),
-}
-
-DEFAULT_CARD_THEME = ("linear-gradient(135deg, rgba(255, 70, 85, 0.45), rgba(17, 24, 39, 0.94))", "#ff4655")
-
-st.markdown(
-    """
-    <div class="val-hero-banner">
-        <h1 style="margin:0; font-size:2rem; color:#ffffff;">your valorant progress</h1>
-        <div style="color:#cbd5e1; margin-top:4px;">
-            Up to 100-match competitive analytics, total RR delta, playstyle & weak spot coaching, and player-vs-player comparison.
-        </div>
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
-
 default_api_key = st.secrets.get("HENRIK_API_KEY", "") if hasattr(st, "secrets") else ""
+map_imgs, agent_imgs = fetch_valorant_media_assets()
 
 with st.sidebar:
     st.header("Primary Player")
@@ -117,6 +121,53 @@ with st.sidebar:
         help="Loaded automatically from Streamlit Secrets once deployed.",
     )
     analyze_btn = st.button("Analyze & Build Report", type="primary")
+
+    st.divider()
+    show_bg_splash = st.toggle("Faded Map Background", value=True)
+    map_choices = ["Auto (Best Map)"] + sorted([m.title() for m in map_imgs.keys()])
+    selected_bg_map = st.selectbox(
+        "Background Map",
+        options=map_choices,
+        disabled=not show_bg_splash,
+    )
+    bg_fade = st.slider(
+        "Background Fade",
+        min_value=0.70,
+        max_value=0.96,
+        value=0.88,
+        step=0.02,
+        disabled=not show_bg_splash,
+        help="Higher values make the map splash darker and more subtle.",
+    )
+
+bg_map_url = ""
+if show_bg_splash and map_imgs:
+    if selected_bg_map == "Auto (Best Map)":
+        best_key = st.session_state.get("best_map_key", "")
+        bg_map_url = map_imgs.get(best_key, next(iter(map_imgs.values()), ""))
+    else:
+        bg_map_url = map_imgs.get(selected_bg_map.lower(), "")
+
+if bg_map_url:
+    st.markdown(
+        f"""
+        <style>
+            .stApp, [data-testid="stAppViewContainer"] {{
+                background: linear-gradient(
+                    rgba(0, 0, 0, {bg_fade}),
+                    rgba(0, 0, 0, {min(bg_fade + 0.06, 0.99):.2f})
+                ), url('{bg_map_url}') !important;
+                background-size: cover !important;
+                background-position: center !important;
+                background-attachment: fixed !important;
+            }}
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+st.markdown("# your valorant progress")
+st.caption("Up to 100-match competitive analytics, total RR delta, best map/agent showcase, and player comparison.")
 
 
 def parse_match(m: dict, name: str, tag: str):
@@ -191,35 +242,41 @@ def parse_match(m: dict, name: str, tag: str):
 
 
 def fetch_rr_map(api_key: str, name: str, tag: str, reg: str) -> dict:
-    """Fetches RR change per match from HenrikDev v2 MMR history when available."""
     safe_name = urllib.parse.quote(name.strip())
     safe_tag = urllib.parse.quote(tag.strip().lstrip("#"))
     safe_reg = reg.strip().lower()
     headers = {"Authorization": api_key.strip()}
-    url = f"https://api.henrikdev.xyz/valorant/v2/mmr-history/{safe_reg}/pc/{safe_name}/{safe_tag}"
     rr_by_match = {}
-    try:
-        res = requests.get(url, headers=headers, timeout=15)
-        if res.status_code == 200:
-            payload = res.json().get("data", {})
-            entries = payload.get("history", payload) if isinstance(payload, dict) else payload
-            if isinstance(entries, list):
-                for item in entries:
-                    if not isinstance(item, dict):
-                        continue
-                    mid = item.get("match_id") or item.get("matchId")
-                    delta = item.get("last_change")
-                    if delta is None:
-                        delta = item.get("rr_change")
-                    if delta is None:
-                        delta = item.get("mmr_change_to_last_game")
-                    if mid and delta is not None:
-                        try:
-                            rr_by_match[mid] = int(delta)
-                        except (TypeError, ValueError):
-                            pass
-    except Exception:
-        pass
+
+    urls = [
+        f"https://api.henrikdev.xyz/valorant/v2/stored-mmr-history/{safe_reg}/pc/{safe_name}/{safe_tag}?size=100",
+        f"https://api.henrikdev.xyz/valorant/v2/mmr-history/{safe_reg}/pc/{safe_name}/{safe_tag}",
+    ]
+    for url in urls:
+        try:
+            res = requests.get(url, headers=headers, timeout=18)
+            if res.status_code == 200:
+                payload = res.json().get("data", [])
+                entries = payload.get("history", payload) if isinstance(payload, dict) else payload
+                if isinstance(entries, list):
+                    for item in entries:
+                        if not isinstance(item, dict):
+                            continue
+                        mid = item.get("match_id") or item.get("matchId")
+                        delta = item.get("last_change")
+                        if delta is None:
+                            delta = item.get("rr_change")
+                        if delta is None:
+                            delta = item.get("mmr_change_to_last_game")
+                        if mid and delta is not None:
+                            try:
+                                rr_by_match[mid] = int(delta)
+                            except (TypeError, ValueError):
+                                pass
+                if rr_by_match:
+                    break
+        except Exception:
+            pass
     return rr_by_match
 
 
@@ -232,57 +289,123 @@ def fetch_matches_cached(api_key: str, name: str, tag: str, reg: str, total_need
 
     rr_by_match = fetch_rr_map(api_key, name, tag, reg)
 
-    batch_size = 10
     rows = []
     seen_ids = set()
-    batches = (total_needed + batch_size - 1) // batch_size
     status_note = ""
 
-    for i in range(batches):
-        start_idx = i * batch_size
-        url = (
-            f"https://api.henrikdev.xyz/valorant/v4/matches/{safe_reg}/pc/"
-            f"{safe_name}/{safe_tag}?mode=competitive&size={batch_size}&start={start_idx}"
-        )
-        res = requests.get(url, headers=headers, timeout=25)
+    stored_url = (
+        f"https://api.henrikdev.xyz/valorant/v1/stored-matches/"
+        f"{safe_reg}/{safe_name}/{safe_tag}?mode=competitive&size={total_needed}"
+    )
+    try:
+        s_res = requests.get(stored_url, headers=headers, timeout=20)
+        if s_res.status_code == 200:
+            for m in s_res.json().get("data", []):
+                meta = m.get("meta", {})
+                mid = meta.get("id")
+                if not mid or mid in seen_ids:
+                    continue
+                stats = m.get("stats", {})
+                teams = m.get("teams", {})
+                my_team = str(stats.get("team", "")).lower()
+                rounds_won = teams.get(my_team, 0) if my_team in ("red", "blue") else 0
+                enemy_team = "blue" if my_team == "red" else "red"
+                rounds_lost = teams.get(enemy_team, 0)
+                total_rounds = max(rounds_won + rounds_lost, 1)
+                result = "WIN" if rounds_won > rounds_lost else "LOSS"
 
-        # Retry once if rate-limited (429) so pagination can reach up to 100 matches
-        if res.status_code == 429:
-            time.sleep(6)
+                shots = stats.get("shots", {})
+                hs = shots.get("head", 0)
+                bs = shots.get("body", 0)
+                ls = shots.get("leg", 0)
+                total_shots = max(hs + bs + ls, 1)
+                kills = stats.get("kills", 0)
+                deaths = stats.get("deaths", 0)
+                assists = stats.get("assists", 0)
+                dmg = stats.get("damage", {})
+                dmg_dealt = dmg.get("made", 0)
+                dmg_received = dmg.get("received", 0)
+
+                started_raw = meta.get("started_at", "")
+                try:
+                    played_dt = datetime.fromisoformat(started_raw.replace("Z", "+00:00"))
+                    played_at = played_dt.strftime("%Y-%m-%d %H:%M:%S")
+                except Exception:
+                    played_at = str(started_raw)
+
+                seen_ids.add(mid)
+                rows.append({
+                    "Match ID": mid,
+                    "Played At": played_at,
+                    "Map": meta.get("map", {}).get("name", "Unknown"),
+                    "Agent": stats.get("character", {}).get("name", "Unknown"),
+                    "Result": result,
+                    "Rounds Won": rounds_won,
+                    "Rounds Lost": rounds_lost,
+                    "Total Rounds": total_rounds,
+                    "Score": f"{rounds_won}-{rounds_lost}",
+                    "Close Game": abs(rounds_won - rounds_lost) <= 3 or total_rounds >= 24,
+                    "Kills": kills,
+                    "Deaths": deaths,
+                    "Assists": assists,
+                    "K/D": round(kills / max(deaths, 1), 2),
+                    "KDA": round((kills + assists) / max(deaths, 1), 2),
+                    "KPR": round(kills / total_rounds, 2),
+                    "DPR": round(deaths / total_rounds, 2),
+                    "ACS": round(stats.get("score", 0) / total_rounds, 0),
+                    "ADR": round(dmg_dealt / total_rounds, 1),
+                    "Dmg Taken/R": round(dmg_received / total_rounds, 1),
+                    "Dmg Delta/R": round((dmg_dealt - dmg_received) / total_rounds, 1),
+                    "HS%": round((hs / total_shots) * 100, 1),
+                    "Body%": round((bs / total_shots) * 100, 1),
+                    "Leg%": round((ls / total_shots) * 100, 1),
+                    "RR Change": rr_by_match.get(mid, None),
+                })
+    except Exception:
+        pass
+
+    if len(rows) < total_needed:
+        batch_size = 10
+        batches = (total_needed + batch_size - 1) // batch_size
+        for i in range(batches):
+            if len(rows) >= total_needed:
+                break
+            url = (
+                f"https://api.henrikdev.xyz/valorant/v4/matches/{safe_reg}/pc/"
+                f"{safe_name}/{safe_tag}?mode=competitive&size={batch_size}&start={i * batch_size}"
+            )
             res = requests.get(url, headers=headers, timeout=25)
             if res.status_code == 429:
-                status_note = (
-                    f"Stopped at {len(rows)} matches because the API rate limit was reached during batch {i + 1}."
-                )
+                time.sleep(5)
+                res = requests.get(url, headers=headers, timeout=25)
+                if res.status_code == 429:
+                    if not rows:
+                        res.raise_for_status()
+                    status_note = f"Showing {len(rows)} matches (API rate limit reached)."
+                    break
+            if res.status_code != 200:
+                if i == 0 and not rows:
+                    res.raise_for_status()
                 break
-
-        if res.status_code != 200:
-            if i == 0:
-                res.raise_for_status()
-            status_note = f"Stopped at {len(rows)} matches (HTTP {res.status_code} on batch {i + 1})."
-            break
-
-        matches = res.json().get("data", [])
-        if not matches:
-            break
-
-        new_in_batch = 0
-        for m in matches:
-            mid = m.get("metadata", {}).get("match_id")
-            if mid and mid in seen_ids:
-                continue
-            parsed = parse_match(m, name, tag)
-            if parsed:
-                if mid:
-                    seen_ids.add(mid)
-                parsed["RR Change"] = rr_by_match.get(mid, None)
-                rows.append(parsed)
-                new_in_batch += 1
-
-        if new_in_batch == 0 or len(matches) < batch_size:
-            break
-        if i < batches - 1:
-            time.sleep(1.1)
+            matches = res.json().get("data", [])
+            if not matches:
+                break
+            for m in matches:
+                if len(rows) >= total_needed:
+                    break
+                mid = m.get("metadata", {}).get("match_id")
+                if mid and mid in seen_ids:
+                    continue
+                parsed = parse_match(m, name, tag)
+                if parsed:
+                    if mid:
+                        seen_ids.add(mid)
+                    parsed["RR Change"] = rr_by_match.get(mid, None)
+                    rows.append(parsed)
+            if len(matches) < batch_size:
+                break
+            if i < batches - 1:
+                time.sleep(1.0)
 
     df = pd.DataFrame(rows)
     if not df.empty:
@@ -333,35 +456,35 @@ def classify_playstyle_and_weakspot(sub: pd.DataFrame) -> dict:
 
     if avg_kpr >= 0.78 and avg_adr >= 150 and avg_dpr >= 0.75:
         playstyle = "Aggressive Duelist / Entry Pressure"
-        playstyle_desc = "High round-impact fragging and damage output, paired with frequent early or mid-round engagements."
+        playstyle_desc = "High round-impact fragging and damage output with frequent early or mid-round engagements."
     elif avg_dpr <= 0.65 and avg_kpr >= 0.65:
         playstyle = "Disciplined Anchor / Survival Trader"
-        playstyle_desc = "Low deaths per round with steady frag output—you stay alive to hold space, trade, or play post-plant."
+        playstyle_desc = "Low deaths per round with steady frag output—holding space and trading cleanly."
     elif avg_hs >= 28.0:
         playstyle = "Precision Aim / Tap-Burst Duels"
-        playstyle_desc = "Above-average headshot conversion showing crisp crosshair placement in clean 1v1 aim duels."
+        playstyle_desc = "Strong headshot conversion reflecting clean crosshair placement in 1v1 fights."
     else:
         playstyle = "Balanced / Utility-Support Hybrid"
-        playstyle_desc = "Even damage and death pacing across rounds, relying on team trades and multi-round consistency."
+        playstyle_desc = "Steady round-to-round pacing across damage, trades, and team execution."
 
     close_df = sub[sub["Close Game"]]
     close_wr = float((close_df["Result"] == "WIN").mean() * 100) if not close_df.empty else None
 
     if avg_dpr > 0.78 and avg_delta < 0:
         weak_spot = "High Deaths/Round & Negative Damage Trade"
-        weak_fix = "Cut unassisted wide peeks and over-aggression when numbers are even; wait for utility or a teammate's contact."
+        weak_fix = "Avoid dry-peeking or wide swings without utility/trade support when numbers are even."
     elif avg_taken > 155:
         weak_spot = "Taking Heavy Damage Per Round"
-        weak_fix = "Favor off-angles, jiggle-peeking for info, and disengaging once tagged instead of committing to low-HP spraydowns."
+        weak_fix = "Use off-angles, jiggle-peek for info, and fall back once tagged instead of over-committing."
     elif avg_hs < 18.0:
         weak_spot = "Low Headshot Conversion"
-        weak_fix = "Keep crosshair at head height before peeking corners and prioritize controlled 2-3 shot bursts over full spray transfers."
+        weak_fix = "Keep crosshair pre-aimed at head level before peeking and use controlled bursts."
     elif close_wr is not None and len(close_df) >= 3 and close_wr < 45.0:
         weak_spot = "Closing Out Tight / Overtime Rounds"
-        weak_fix = "Slow down late-game decision-making in 10-10 or overtime situations—play numbers, clock, and crossfires rather than solo hero plays."
+        weak_fix = "Play numbers, clock, and crossfires in close late rounds instead of solo peeks."
     else:
         weak_spot = "Mid-Round Consistency Under Pressure"
-        weak_fix = "Review rounds where you die early without a trade and standardize your default defense/attack positioning."
+        weak_fix = "Review early deaths without a trade and tighten default positioning."
 
     top_map = sub["Map"].mode().iloc[0] if not sub["Map"].empty else "N/A"
     top_map_wr = float((sub[sub["Map"] == top_map]["Result"] == "WIN").mean() * 100) if top_map != "N/A" else 0.0
@@ -380,14 +503,19 @@ def classify_playstyle_and_weakspot(sub: pd.DataFrame) -> dict:
     }
 
 
-def render_themed_card(label: str, info: dict, theme_dict: dict):
-    bg_css, accent_hex = theme_dict.get(info["name"], DEFAULT_CARD_THEME)
+def render_faded_bg_card(label: str, info: dict, img_url: str):
+    bg_layer = (
+        f"linear-gradient(90deg, rgba(0,0,0,0.88) 0%, rgba(0,0,0,0.62) 55%, rgba(0,0,0,0.35) 100%), "
+        f"url('{img_url}')"
+        if img_url
+        else "linear-gradient(135deg, rgba(124,58,237,0.35), rgba(0,0,0,0.95))"
+    )
     st.markdown(
         f"""
-        <div class="val-theme-card" style="background: {bg_css}; border-left: 4px solid {accent_hex};">
-            <h4>{label}</h4>
-            <div class="val-big">{info["name"]}</div>
-            <div class="val-sub">{info["wr"]:.0f}% Win Rate · {info["games"]} Matches · {info["acs"]:.0f} Avg ACS</div>
+        <div class="best-showcase-card" style="background-image: {bg_layer};">
+            <div class="best-tag">{label}</div>
+            <div class="best-title">{info["name"]}</div>
+            <div class="best-meta">{info["wr"]:.0f}% Win Rate · {info["games"]} Matches · {info["acs"]:.0f} Avg ACS</div>
         </div>
         """,
         unsafe_allow_html=True,
@@ -432,11 +560,25 @@ if analyze_btn or "active_player" in st.session_state:
                     st.warning(status_note)
 
                 total = len(df)
+                profile = classify_playstyle_and_weakspot(df)
+                st.session_state["best_map_key"] = profile["best_map"]["name"].lower()
+
                 total_rr, rr_count = compute_total_rr(df)
                 rr_display = f"{total_rr:+d} RR" if total_rr is not None else "N/A"
-                rr_sub = f"Across {rr_count} tracked matches" if total_rr is not None else "MMR history unavailable"
+                rr_sub = f"Across {rr_count} matches with RR data" if total_rr is not None else "MMR history unavailable"
 
-                st.subheader(f"Full Analytics for {st.session_state['active_player']} ({total} Matches)")
+                st.subheader(f"Analytics for {st.session_state['active_player']} ({total} Matches)")
+
+                st.markdown("### Best Map & Best Agent")
+                bm_col, ba_col = st.columns(2)
+                with bm_col:
+                    best_map_name = profile["best_map"]["name"].lower()
+                    render_faded_bg_card("Best Map", profile["best_map"], map_imgs.get(best_map_name, ""))
+                with ba_col:
+                    best_agent_name = profile["best_agent"]["name"].lower()
+                    render_faded_bg_card("Best Agent", profile["best_agent"], agent_imgs.get(best_agent_name, ""))
+
+                st.markdown("---")
 
                 tab_prog, tab_compare, tab_trends, tab_maps, tab_log = st.tabs([
                     "Progress Report",
@@ -447,15 +589,6 @@ if analyze_btn or "active_player" in st.session_state:
                 ])
 
                 with tab_prog:
-                    profile = classify_playstyle_and_weakspot(df)
-
-                    # Best Map & Best Agent themed cards
-                    bm_col, ba_col = st.columns(2)
-                    with bm_col:
-                        render_themed_card("Best Map Theme", profile["best_map"], MAP_THEMES)
-                    with ba_col:
-                        render_themed_card("Best Agent Theme", profile["best_agent"], AGENT_THEMES)
-
                     with st.container(border=True):
                         st.markdown(f"### Playstyle & Weak Spot Profile ({total} Matches)")
                         p1, p2 = st.columns(2)
@@ -546,9 +679,9 @@ if analyze_btn or "active_player" in st.session_state:
                     st.markdown("### Player vs. Player Comparison")
                     cp1, cp2, cp3 = st.columns([2, 2, 1])
                     with cp1:
-                        opp_name = st.text_input("Compare With Riot Name", value="", placeholder="e.g. rival_name", key="opp_name")
+                        opp_name = st.text_input("Compare With Riot Name", value="", placeholder="Enter Riot Name", key="opp_name")
                     with cp2:
-                        opp_tag = st.text_input("Compare With Tag (without #)", value="", placeholder="e.g. NA1", key="opp_tag")
+                        opp_tag = st.text_input("Compare With Tag (without #)", value="", placeholder="Enter Tag", key="opp_tag")
                     with cp3:
                         opp_reg = st.selectbox("Region", ["ap", "eu", "na", "kr", "latam", "br"], index=0, key="opp_reg")
 
@@ -558,7 +691,7 @@ if analyze_btn or "active_player" in st.session_state:
                         else:
                             with st.spinner(f"Fetching matches for {opp_name.strip()}#{opp_tag.strip().lstrip('#')}..."):
                                 opp_df, _ = fetch_matches_cached(
-                                    active_key, opp_name, opp_tag, opp_reg, min(active_count, 50)
+                                    active_key, opp_name, opp_tag, opp_reg, active_count
                                 )
                             if opp_df.empty:
                                 st.warning("No competitive matches found for the second player.")
